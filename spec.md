@@ -7,7 +7,7 @@
 ## 📍 1. สถานะปัจจุบันของโครงการ (Current Stage & Milestones)
 
 * **สถานะระบบ:** 🟢 **Production Live & Deployed (พร้อมใช้งานจริงหน้าร้าน 100%)**
-* **เวอร์ชันล่าสุด:** `v1.4.12` (แก้บั๊กการบันทึก `coupon_transactions` ที่ขาด `balance_before`, `balance_after` และ `order_id` ใน `packages.ts`, `orders.ts`, `checkout.ts` พร้อมปรับยอดคงเหลือและประวัติธุรกรรมของคูปอง `CP-001` ให้ถูกต้องที่ ฿2,850; ต่อยอดจาก `v1.4.11`)
+* **เวอร์ชันล่าสุด:** `v1.4.12` (แก้บั๊กการบันทึก `coupon_transactions` ที่ขาด `balance_before`, `balance_after` และ `order_id` ใน `packages.ts`, `orders.ts`, `checkout.ts` พร้อมกู้บิลย้อนหลัง `#GRM-202610-0164` วันที่ 21 ต.ค. 2026 ฿510 และปรับยอดคงเหลือ `CP-001` เป็น ฿2,340 ก่อนหักบิลวันที่ 3 ธ.ค.; ต่อยอดจาก `v1.4.11`)
 * **GitHub Repository:** [`https://github.com/bookbigggg/fur-fur-pos`](https://github.com/bookbigggg/fur-fur-pos) (Branch: `main`)
 * **Deployment Platform:** Vercel (Auto-deploy ผ่าน GitHub)
 * **ฐานข้อมูล (Database):** Supabase PostgreSQL SSR (Project Ref: `gcybyruqacudlzsvxoll`)
