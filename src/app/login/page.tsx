@@ -181,7 +181,8 @@ export default function LoginPage() {
             </button>
           </div>
 
-          {errorMessage && (
+          {/* ป้ายแจ้งเตือนของโหมดอีเมล (โหมด PIN แสดงในช่องที่จองความสูงไว้ใต้จุด PIN เพื่อไม่ให้ปุ่มขยับ) */}
+          {loginMode === "email" && errorMessage && (
             <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl font-medium text-center animate-in fade-in">
               {errorMessage}
             </div>
@@ -212,12 +213,19 @@ export default function LoginPage() {
                   })}
                 </div>
 
-                {isPending && (
-                  <div className="flex items-center justify-center gap-2 text-xs font-bold text-amber-700">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>กำลังตรวจสอบสิทธิ์...</span>
-                  </div>
-                )}
+                {/* ช่องสถานะความสูงคงที่: แสดงสถานะกำลังตรวจสอบหรือข้อความเตือน โดยปุ่มตัวเลขด้านล่างไม่ขยับ */}
+                <div className="h-12 flex items-center justify-center px-2" aria-live="polite">
+                  {isPending ? (
+                    <div className="flex items-center justify-center gap-2 text-xs font-bold text-amber-700">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>กำลังตรวจสอบสิทธิ์...</span>
+                    </div>
+                  ) : errorMessage ? (
+                    <p className="text-xs leading-snug font-medium text-rose-700 text-center line-clamp-2">
+                      {errorMessage}
+                    </p>
+                  ) : null}
+                </div>
               </div>
 
               {/* 3x4 Touch Keypad Grid */}

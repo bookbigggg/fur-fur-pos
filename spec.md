@@ -7,7 +7,7 @@
 ## 📍 1. สถานะปัจจุบันของโครงการ (Current Stage & Milestones)
 
 * **สถานะระบบ:** 🟢 **Production Live & Deployed (พร้อมใช้งานจริงหน้าร้าน 100%)**
-* **เวอร์ชันล่าสุด:** `v1.4.15` (หน้า login รองรับ PIN 4 หรือ 6 หลัก: ครบ 4 หลักลองเข้าระบบทันที ถ้าไม่ผ่านกดต่อได้ถึง 6 หลัก, ลบกล่องแสดง PIN บนหน้า login, trim ค่า `POS_OWNER_PIN`/`POS_STAFF_PIN`; ต่อยอดจาก `v1.4.14` ที่เซ็น session cookie ด้วย HMAC และเพิ่ม `requireSession()` ใน Server Actions)
+* **เวอร์ชันล่าสุด:** `v1.4.16` (หน้า login โหมด PIN: ข้อความเตือนและสถานะกำลังตรวจสอบแสดงในช่องความสูงคงที่ใต้จุด PIN ปุ่มตัวเลขไม่ขยับตำแหน่ง, แปลงค่า PIN ใน env ที่มีเครื่องหมายคำพูดหรือเลขไทยให้เป็นตัวเลข และ log เฉพาะความยาว/ชนิดอักขระเมื่อ PIN ไม่ตรง; ต่อยอดจาก `v1.4.15` ที่รองรับ PIN 4 หรือ 6 หลัก)
 * **GitHub Repository:** [`https://github.com/bookbigggg/fur-fur-pos`](https://github.com/bookbigggg/fur-fur-pos) (Branch: `main`)
 * **Deployment Platform:** Vercel (Auto-deploy ผ่าน GitHub)
 * **ฐานข้อมูล (Database):** Supabase PostgreSQL SSR (Project Ref: `gcybyruqacudlzsvxoll`)
