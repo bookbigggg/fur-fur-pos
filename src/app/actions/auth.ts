@@ -117,8 +117,8 @@ export async function signInWithPin(pin: string): Promise<AuthResult> {
       return { success: false, error: "กรุณาระบุรหัส PIN 4 หลัก" };
     }
 
-    const ownerPin = process.env.POS_OWNER_PIN || "8888";
-    const staffPin = process.env.POS_STAFF_PIN || "1234";
+    const ownerPin = (process.env.POS_OWNER_PIN || "8888").trim();
+    const staffPin = (process.env.POS_STAFF_PIN || "1234").trim();
 
     let role: UserRole | null = null;
     let name = "";

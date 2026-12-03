@@ -7,7 +7,7 @@
 ## 📍 1. สถานะปัจจุบันของโครงการ (Current Stage & Milestones)
 
 * **สถานะระบบ:** 🟢 **Production Live & Deployed (พร้อมใช้งานจริงหน้าร้าน 100%)**
-* **เวอร์ชันล่าสุด:** `v1.4.14` (เพิ่มความปลอดภัยการล็อกอิน: POS Session Cookie มีลายเซ็น HMAC-SHA256 และหมดอายุ 7 วัน ใน `src/lib/session-token.ts`, ทุก Server Action ใน `checkout/orders/packages/retail/customers/coupons/daily-closing` เรียก `requireSession()` แล้ว, แก้ `ClosingReceiptModal` เรียก `useEffect` หลัง early return; ต่อยอดจาก `v1.4.13`)
+* **เวอร์ชันล่าสุด:** `v1.4.15` (หน้า login รองรับ PIN 4 หรือ 6 หลัก: ครบ 4 หลักลองเข้าระบบทันที ถ้าไม่ผ่านกดต่อได้ถึง 6 หลัก, ลบกล่องแสดง PIN บนหน้า login, trim ค่า `POS_OWNER_PIN`/`POS_STAFF_PIN`; ต่อยอดจาก `v1.4.14` ที่เซ็น session cookie ด้วย HMAC และเพิ่ม `requireSession()` ใน Server Actions)
 * **GitHub Repository:** [`https://github.com/bookbigggg/fur-fur-pos`](https://github.com/bookbigggg/fur-fur-pos) (Branch: `main`)
 * **Deployment Platform:** Vercel (Auto-deploy ผ่าน GitHub)
 * **ฐานข้อมูล (Database):** Supabase PostgreSQL SSR (Project Ref: `gcybyruqacudlzsvxoll`)

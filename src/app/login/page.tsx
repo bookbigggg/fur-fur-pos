@@ -13,9 +13,11 @@ import {
   KeyRound,
   Delete,
   RotateCcw,
-  Sparkles,
 } from "lucide-react";
 import { signInWithEmail, signInWithPin } from "@/app/actions/auth";
+
+const MIN_PIN_LENGTH = 4;
+const MAX_PIN_LENGTH = 6;
 
 export default function LoginPage() {
   const router = useRouter();
@@ -31,10 +33,13 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
-  // ส่งคำขอเข้าสู่ระบบด้วย PIN
+  // ส่งคำขอเข้าสู่ระบบด้วย PIN (รองรับ PIN 4 หรือ 6 หลัก)
+  // - ครบ 4 หลัก: ลองเข้าระบบทันที ถ้าไม่ผ่านจะเก็บตัวเลขไว้ให้กดต่อได้ (กรณี PIN 6 หลัก)
+  // - ครบ 6 หลัก: ลองเข้าระบบ ถ้าไม่ผ่านจะแจ้งเตือนและล้างตัวเลข
   const handlePinSubmit = useCallback(
     (pinToSubmit: string) => {
-      if (pinToSubmit.length !== 4) return;
+      if (pinToSubmit.length !== MIN_PIN_LENGTH && pinToSubmit.length !== MAX_PIN_LENGTH) return;
+      const isFinalAttempt = pinToSubmit.length === MAX_PIN_LENGTH;
       setErrorMessage(null);
 
       startTransition(async () => {
@@ -42,6 +47,8 @@ export default function LoginPage() {
         if (res.success) {
           router.push("/pos");
           router.refresh();
+        } else if (!isFinalAttempt) {
+          setErrorMessage("ยังไม่ถูกต้อง ถ้า PIN มี 6 หลักให้กดต่อได้เลย หรือกด ล้าง เพื่อเริ่มใหม่");
         } else {
           setErrorMessage(res.error || "รหัส PIN ไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง");
           setPin(""); // เคลียร์ PIN เมื่อกรอกผิดเพื่อให้กดใหม่ได้ทันที
@@ -53,14 +60,14 @@ export default function LoginPage() {
 
   // จัดการการกดปุ่มตัวเลขบนหน้าจอ
   const handleNumberPress = (num: string) => {
-    if (isPending || pin.length >= 4) return;
+    if (isPending || pin.length >= MAX_PIN_LENGTH) return;
     setErrorMessage(null);
 
     const newPin = pin + num;
     setPin(newPin);
 
-    // เมื่อกดครบ 4 หลัก ทำการ Submit ทันที
-    if (newPin.length === 4) {
+    // เมื่อกดครบ 4 หรือ 6 หลัก ทำการ Submit ทันที
+    if (newPin.length === MIN_PIN_LENGTH || newPin.length === MAX_PIN_LENGTH) {
       handlePinSubmit(newPin);
     }
   };
@@ -185,12 +192,12 @@ export default function LoginPage() {
             <div className="space-y-6">
               <div className="text-center space-y-3">
                 <p className="text-xs font-semibold text-stone-500">
-                  กดรหัส PIN 4 หลักเพื่อเข้าสู่ระบบปฏิบัติงาน
+                  กดรหัส PIN เพื่อเข้าสู่ระบบปฏิบัติงาน
                 </p>
 
-                {/* 4 PIN Dots Indicator */}
+                {/* PIN Dots Indicator (4 จุด และขยายเป็น 6 จุดเมื่อกดเกิน 4 หลัก) */}
                 <div className="flex justify-center items-center gap-4 py-2">
-                  {[0, 1, 2, 3].map((index) => {
+                  {Array.from({ length: pin.length >= MIN_PIN_LENGTH ? MAX_PIN_LENGTH : MIN_PIN_LENGTH }, (_, i) => i).map((index) => {
                     const isFilled = pin.length > index;
                     return (
                       <div
@@ -220,7 +227,7 @@ export default function LoginPage() {
                     key={num}
                     type="button"
                     onClick={() => handleNumberPress(num)}
-                    disabled={isPending || pin.length >= 4}
+                    disabled={isPending || pin.length >= MAX_PIN_LENGTH}
                     className="h-16 rounded-2xl bg-stone-50 hover:bg-stone-100 active:bg-amber-100 active:scale-95 text-stone-900 text-2xl font-bold border border-stone-200/80 shadow-xs flex items-center justify-center transition-all cursor-pointer disabled:opacity-50"
                   >
                     {num}
@@ -242,7 +249,7 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={() => handleNumberPress("0")}
-                  disabled={isPending || pin.length >= 4}
+                  disabled={isPending || pin.length >= MAX_PIN_LENGTH}
                   className="h-16 rounded-2xl bg-stone-50 hover:bg-stone-100 active:bg-amber-100 active:scale-95 text-stone-900 text-2xl font-bold border border-stone-200/80 shadow-xs flex items-center justify-center transition-all cursor-pointer disabled:opacity-50"
                 >
                   0
@@ -258,21 +265,6 @@ export default function LoginPage() {
                   <Delete className="w-5 h-5 text-stone-600" />
                   <span className="text-[10px]">ลบ</span>
                 </button>
-              </div>
-
-              {/* Hint Box สำหรับการตั้งค่าและความปลอดภัย */}
-              <div className="pt-2 border-t border-stone-100 text-[11px] text-stone-500 space-y-1 bg-amber-50/50 p-3 rounded-2xl border border-amber-200/40">
-                <div className="flex items-center gap-1 font-bold text-amber-900">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                  <span>รหัส PIN ประจำร้าน (POS Passcode):</span>
-                </div>
-                <div className="grid grid-cols-2 gap-1 text-[10px] text-stone-600 pl-4">
-                  <div>• พนักงาน / ช่าง: <code className="bg-amber-100/70 px-1 rounded font-bold text-amber-950">1234</code></div>
-                  <div>• เจ้าของ / ผจก.: <code className="bg-amber-100/70 px-1 rounded font-bold text-amber-950">8888</code></div>
-                </div>
-                <p className="text-[10px] text-stone-400 pl-4">
-                  * ปรับเปลี่ยนรหัสได้ตลอดเวลาใน Environment Variables ของ Vercel
-                </p>
               </div>
             </div>
           )}
