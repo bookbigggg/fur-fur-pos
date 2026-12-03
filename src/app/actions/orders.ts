@@ -359,36 +359,174 @@ export async function voidOrder(input: VoidOrderInput): Promise<VoidOrderResult>
       return { success: false, error: `บิล ${order.order_number} ถูกยกเลิกไปแล้วก่อนหน้านี้` };
     }
 
-    // 3. Rollback สิทธิ์และยอดเงินตามประเภทคำสั่งซื้อ (order_type)
-    if (order.order_type === "grooming") {
-      // หากมีการหักยอดคูปอง ให้โอนยอดเงินคืนกลับเข้าคูปองของลูกค้าทันที
-      if (order.coupon_id && Number(order.coupon_deducted) > 0) {
-        const { data: coupon } = await supabase
-          .from("coupons")
-          .select("id, remaining_balance, status")
-          .eq("id", order.coupon_id)
-          .single();
+    // 3. ตรวจเงื่อนไขก่อนยกเลิก (บิลซื้อคูปอง: ห้าม Void ถ้าคูปองถูกนำไปใช้แล้ว)
+    let couponToCancel: {
+      id: string;
+      coupon_code: string;
+      package_value: number;
+      remaining_balance: number;
+    } | null = null;
 
-        if (coupon) {
+    if (order.order_type === "coupon" && order.pet_id) {
+      const codeMatch = order.service_description?.match(/CP-\d+/);
+      let cpnQuery = supabase
+        .from("coupons")
+        .select("id, coupon_code, package_value, remaining_balance, status")
+        .eq("pet_id", order.pet_id);
+
+      if (codeMatch && codeMatch[0]) {
+        cpnQuery = cpnQuery.eq("coupon_code", codeMatch[0]);
+      }
+
+      const { data: coupons } = await cpnQuery
+        .order("created_at", { ascending: false })
+        .limit(1);
+
+      if (coupons && coupons.length > 0) {
+        const targetCoupon = coupons[0];
+        // ป้องกันความผิดพลาดทางการเงิน: หากคูปองถูกนำไปตัดใช้แล้ว ไม่อนุญาตให้ Void บิลซื้อคูปอง
+        if (Number(targetCoupon.remaining_balance) < Number(targetCoupon.package_value)) {
+          return {
+            success: false,
+            error: `ไม่สามารถยกเลิกบิลนี้ได้ เนื่องจากคูปอง ${targetCoupon.coupon_code} มีการนำไปตัดใช้บริการแล้ว (คงเหลือ ฿${Number(targetCoupon.remaining_balance).toLocaleString()} จาก ฿${Number(targetCoupon.package_value).toLocaleString()})`,
+          };
+        }
+        couponToCancel = targetCoupon;
+      }
+    }
+
+    // 4. ติดป้ายยกเลิกที่บิลก่อน โดยอัปเดตเฉพาะเมื่อบิลยังเหมือนตอนที่อ่านมา
+    //    (กันการกด Void ซ้ำจาก 2 เครื่องพร้อมกัน ซึ่งจะทำให้คืนเครดิตคูปองซ้ำ)
+    const voidTime = new Date().toISOString();
+    const originalServiceDescription: string | null = order.service_description ?? null;
+    const originalDiscountText: string | null = order.discount_text ?? null;
+    const voidedServiceDescription = originalServiceDescription?.startsWith("[VOID]")
+      ? originalServiceDescription
+      : `[VOID: ${cleanReason}] ${originalServiceDescription || ""}`.trim();
+
+    const updateIfUnchanged = (payload: Record<string, unknown>) => {
+      let q = supabase.from("orders").update(payload).eq("id", order.id);
+      q = originalServiceDescription === null
+        ? q.is("service_description", null)
+        : q.eq("service_description", originalServiceDescription);
+      q = originalDiscountText === null
+        ? q.is("discount_text", null)
+        : q.eq("discount_text", originalDiscountText);
+      return q.select("id");
+    };
+
+    let usedStatusColumn = true;
+    let markResult = await updateIfUnchanged({
+      status: "voided",
+      void_reason: cleanReason,
+      voided_at: voidTime,
+      voided_by: voidedBy,
+      service_description: voidedServiceDescription,
+      updated_at: voidTime,
+    });
+
+    // Fallback: หากยังไม่ได้รัน Migration เพิ่มคอลัมน์ status ให้บันทึกลงใน service_description และ discount_text
+    if (markResult.error && (markResult.error.message.includes("status") || markResult.error.message.includes("void") || markResult.error.code === "PGRST204")) {
+      usedStatusColumn = false;
+      markResult = await updateIfUnchanged({
+        service_description: voidedServiceDescription,
+        discount_text: "[VOID]",
+        updated_at: voidTime,
+      });
+    }
+
+    if (markResult.error) {
+      console.error("Order Void Update Error:", markResult.error);
+      return { success: false, error: markResult.error.message };
+    }
+    if (!markResult.data || markResult.data.length === 0) {
+      return {
+        success: false,
+        error: `บิล ${order.order_number} ถูกยกเลิกหรือแก้ไขจากอีกเครื่องไปแล้ว กรุณารีเฟรชหน้าแล้วตรวจสอบอีกครั้ง`,
+      };
+    }
+
+    // คืนบิลกลับสภาพเดิม หากขั้นตอนคืนสิทธิ์/ยอดเงินด้านล่างล้มเหลว
+    const failAndRestoreOrder = async (message: string): Promise<VoidOrderResult> => {
+      const restorePayload: Record<string, unknown> = {
+        service_description: originalServiceDescription,
+        discount_text: originalDiscountText,
+        updated_at: new Date().toISOString(),
+      };
+      if (usedStatusColumn) {
+        restorePayload.status = order.status ?? null;
+        restorePayload.void_reason = null;
+        restorePayload.voided_at = null;
+        restorePayload.voided_by = null;
+      }
+      const { error: restoreError } = await supabase.from("orders").update(restorePayload).eq("id", order.id);
+      if (restoreError) {
+        console.error("Order Void Restore Error:", restoreError);
+        return {
+          success: false,
+          error: `${message} และคืนสถานะบิล ${order.order_number} ไม่สำเร็จ กรุณาตรวจสอบบิลนี้: ${restoreError.message}`,
+        };
+      }
+      return { success: false, error: `${message} ระบบยังไม่ได้ยกเลิกบิล ${order.order_number} กรุณาลองใหม่` };
+    };
+
+    // 5. Rollback สิทธิ์และยอดเงินตามประเภทคำสั่งซื้อ (order_type)
+    if (order.order_type === "grooming") {
+      // หากมีการหักยอดคูปอง ให้โอนยอดเงินคืนกลับเข้าคูปองของลูกค้า
+      if (order.coupon_id && Number(order.coupon_deducted) > 0) {
+        let refunded: { currentBalance: number; restoredBalance: number } | null = null;
+        let couponMissing = false;
+
+        // อัปเดตเฉพาะเมื่อยอดคงเหลือยังตรงกับที่อ่านมา (ลองใหม่สูงสุด 3 ครั้งหากมีเครื่องอื่นตัดยอดพร้อมกัน)
+        for (let attempt = 0; attempt < 3 && !refunded; attempt++) {
+          const { data: coupon, error: couponFetchError } = await supabase
+            .from("coupons")
+            .select("id, remaining_balance, status")
+            .eq("id", order.coupon_id)
+            .maybeSingle();
+
+          if (couponFetchError) {
+            return failAndRestoreOrder(`อ่านข้อมูลคูปองไม่สำเร็จ: ${couponFetchError.message}`);
+          }
+          if (!coupon) {
+            couponMissing = true; // ไม่พบคูปองแล้ว ยกเลิกบิลต่อได้โดยไม่ต้องคืนยอด (เหมือนพฤติกรรมเดิม)
+            break;
+          }
+
           const currentBalance = Number(coupon.remaining_balance) || 0;
           const restoredBalance = Number((currentBalance + Number(order.coupon_deducted)).toFixed(2));
-          await supabase
+          const { data: updatedCoupon, error: couponUpdateError } = await supabase
             .from("coupons")
             .update({
               remaining_balance: restoredBalance,
               status: "ใช้งานได้",
               updated_at: new Date().toISOString(),
             })
-            .eq("id", coupon.id);
+            .eq("id", coupon.id)
+            .eq("remaining_balance", coupon.remaining_balance)
+            .select("id");
 
+          if (couponUpdateError) {
+            return failAndRestoreOrder(`คืนยอดคูปองไม่สำเร็จ: ${couponUpdateError.message}`);
+          }
+          if (updatedCoupon && updatedCoupon.length > 0) {
+            refunded = { currentBalance, restoredBalance };
+          }
+        }
+
+        if (!refunded && !couponMissing) {
+          return failAndRestoreOrder("คืนยอดคูปองไม่สำเร็จ (ยอดคูปองมีการเปลี่ยนแปลงระหว่างทำรายการ)");
+        }
+
+        if (refunded) {
           // บันทึก Log การคืนยอดคูปองลง coupon_transactions
           const { error: txError } = await supabase.from("coupon_transactions").insert({
-            coupon_id: coupon.id,
+            coupon_id: order.coupon_id,
             order_id: order.id,
             transaction_type: "refund",
             amount: Number(order.coupon_deducted),
-            balance_before: currentBalance,
-            balance_after: restoredBalance,
+            balance_before: refunded.currentBalance,
+            balance_after: refunded.restoredBalance,
             notes: `คืนยอดคูปองจากการยกเลิกบิล ${order.order_number} (${cleanReason})`,
           });
           if (txError) {
@@ -400,11 +538,15 @@ export async function voidOrder(input: VoidOrderInput): Promise<VoidOrderResult>
       // หากเป็นบิลซื้อสมาชิกรายปี 299: ยกเลิกรอบสมาชิกที่บิลนี้สร้าง (ติดป้าย [VOID] โดยไม่แก้วันที่เดิม)
       // และถ้าเป็นบิลต่ออายุ ให้คืนสถานะรอบเดิมที่ถูกแทนที่กลับมาใช้งานได้
       if (order.pet_id) {
-        const { data: petMemberships } = await supabase
+        const { data: petMemberships, error: memFetchError } = await supabase
           .from("annual_memberships")
           .select("id, member_code, start_date, expire_date, status, payment_method, created_at")
           .eq("pet_id", order.pet_id)
           .order("created_at", { ascending: false });
+
+        if (memFetchError) {
+          return failAndRestoreOrder(`อ่านข้อมูลสมาชิกไม่สำเร็จ: ${memFetchError.message}`);
+        }
 
         const candidates = (petMemberships || []).filter((m) => !isMembershipVoided(m));
         // รหัสสมาชิกในวงเล็บท้ายรายละเอียดบิล เช่น "(MEM-001)" หรือ "(MB-0005)"
@@ -416,7 +558,7 @@ export async function voidOrder(input: VoidOrderInput): Promise<VoidOrderResult>
           null;
 
         if (target) {
-          await supabase
+          const { error: memVoidError } = await supabase
             .from("annual_memberships")
             .update({
               status: "หมดอายุ",
@@ -425,6 +567,10 @@ export async function voidOrder(input: VoidOrderInput): Promise<VoidOrderResult>
             })
             .eq("id", target.id);
 
+          if (memVoidError) {
+            return failAndRestoreOrder(`ยกเลิกสิทธิ์สมาชิกไม่สำเร็จ: ${memVoidError.message}`);
+          }
+
           if (order.service_description?.includes("ต่ออายุ")) {
             const todayStr = getBangkokDate();
             const previous = candidates
@@ -432,103 +578,54 @@ export async function voidOrder(input: VoidOrderInput): Promise<VoidOrderResult>
               .sort((a, b) => (a.expire_date < b.expire_date ? 1 : -1))[0];
 
             if (previous && previous.status === "หมดอายุ" && previous.expire_date >= todayStr) {
-              await supabase
+              const { error: restorePrevError } = await supabase
                 .from("annual_memberships")
                 .update({ status: "ใช้งานได้", updated_at: new Date().toISOString() })
                 .eq("id", previous.id);
+              if (restorePrevError) {
+                console.warn("Could not restore previous membership period:", restorePrevError.message);
+              }
             }
           }
         }
       }
-    } else if (order.order_type === "coupon") {
-      // หากเป็นบิลซื้อแพ็กเกจคูปองเงินสด ให้ตรวจสอบและปรับสถานะคูปองนั้นเป็น "ยกเลิก"
-      if (order.pet_id) {
-        const codeMatch = order.service_description?.match(/CP-\d+/);
-        let cpnQuery = supabase
-          .from("coupons")
-          .select("id, coupon_code, package_value, remaining_balance, status")
-          .eq("pet_id", order.pet_id);
+    } else if (order.order_type === "coupon" && couponToCancel) {
+      // บิลซื้อแพ็กเกจคูปอง: ปรับสถานะคูปองเป็น "ยกเลิก" (เฉพาะเมื่อยังไม่ถูกตัดใช้ระหว่างทำรายการ)
+      const { data: cancelledCoupon, error: cancelError } = await supabase
+        .from("coupons")
+        .update({
+          status: "ยกเลิก",
+          remaining_balance: 0,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", couponToCancel.id)
+        .eq("remaining_balance", couponToCancel.package_value)
+        .select("id");
 
-        if (codeMatch && codeMatch[0]) {
-          cpnQuery = cpnQuery.eq("coupon_code", codeMatch[0]);
-        }
+      if (cancelError) {
+        return failAndRestoreOrder(`ยกเลิกคูปองไม่สำเร็จ: ${cancelError.message}`);
+      }
+      if (!cancelledCoupon || cancelledCoupon.length === 0) {
+        return failAndRestoreOrder(`คูปอง ${couponToCancel.coupon_code} มีการนำไปตัดใช้ระหว่างทำรายการ`);
+      }
 
-        const { data: coupons } = await cpnQuery
-          .order("created_at", { ascending: false })
-          .limit(1);
-
-        if (coupons && coupons.length > 0) {
-          const targetCoupon = coupons[0];
-          // ป้องกันความผิดพลาดทางการเงิน: หากคูปองถูกนำไปตัดใช้แล้ว ไม่อนุญาตให้ Void บิลซื้อคูปอง
-          if (Number(targetCoupon.remaining_balance) < Number(targetCoupon.package_value)) {
-            return {
-              success: false,
-              error: `ไม่สามารถยกเลิกบิลนี้ได้ เนื่องจากคูปอง ${targetCoupon.coupon_code} มีการนำไปตัดใช้บริการแล้ว (คงเหลือ ฿${Number(targetCoupon.remaining_balance).toLocaleString()} จาก ฿${Number(targetCoupon.package_value).toLocaleString()})`,
-            };
-          }
-
-          await supabase
-            .from("coupons")
-            .update({
-              status: "ยกเลิก",
-              remaining_balance: 0,
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", targetCoupon.id);
-
-          // บันทึก Log การยกเลิกคูปองลง coupon_transactions
-          const { error: txCancelError } = await supabase.from("coupon_transactions").insert({
-            coupon_id: targetCoupon.id,
-            order_id: order.id,
-            transaction_type: "refund",
-            amount: Number(targetCoupon.package_value),
-            balance_before: Number(targetCoupon.remaining_balance) || 0,
-            balance_after: 0,
-            notes: `ยกเลิกคูปองจากการ Void บิลซื้อ ${order.order_number} (${cleanReason})`,
-          });
-          if (txCancelError) {
-            console.warn("Could not insert coupon cancel log:", txCancelError.message);
-          }
-        }
+      // บันทึก Log การยกเลิกคูปองลง coupon_transactions
+      const { error: txCancelError } = await supabase.from("coupon_transactions").insert({
+        coupon_id: couponToCancel.id,
+        order_id: order.id,
+        transaction_type: "refund",
+        amount: Number(couponToCancel.package_value),
+        balance_before: Number(couponToCancel.remaining_balance) || 0,
+        balance_after: 0,
+        notes: `ยกเลิกคูปองจากการ Void บิลซื้อ ${order.order_number} (${cleanReason})`,
+      });
+      if (txCancelError) {
+        console.warn("Could not insert coupon cancel log:", txCancelError.message);
       }
     }
 
     // รายการสินค้าปลีกของบิลนี้ไม่ต้องแก้ clearing_status (CHECK constraint รับได้แค่ รอเคลียร์/เคลียร์แล้ว)
     // หน้าเคลียร์ยอดคู่ค้า (settlement.ts) จะกรองรายการของบิลที่ถูก Void ออกจากบิลแม่เอง
-
-    // 4. บันทึกยกเลิกบิลในตาราง orders
-    const voidTime = new Date().toISOString();
-    const updatePayload: Record<string, unknown> = {
-      status: "voided",
-      void_reason: cleanReason,
-      voided_at: voidTime,
-      voided_by: voidedBy,
-      service_description: order.service_description?.startsWith("[VOID]")
-        ? order.service_description
-        : `[VOID: ${cleanReason}] ${order.service_description || ""}`.trim(),
-      updated_at: voidTime,
-    };
-
-    let { error: updateError } = await supabase
-      .from("orders")
-      .update(updatePayload)
-      .eq("id", order.id);
-
-    // Fallback: หากยังไม่ได้รัน Migration เพิ่มคอลัมน์ status ให้บันทึกลงใน service_description และ discount_text
-    if (updateError && (updateError.message.includes("status") || updateError.message.includes("void") || updateError.code === "PGRST204")) {
-      const fallbackPayload = {
-        service_description: `[VOID: ${cleanReason}] ${order.service_description || ""}`.trim(),
-        discount_text: "[VOID]",
-        updated_at: voidTime,
-      };
-      const retry = await supabase.from("orders").update(fallbackPayload).eq("id", order.id);
-      updateError = retry.error;
-    }
-
-    if (updateError) {
-      console.error("Order Void Update Error:", updateError);
-      return { success: false, error: updateError.message };
-    }
 
     revalidatePath("/orders");
     revalidatePath("/pos");

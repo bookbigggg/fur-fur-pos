@@ -227,23 +227,29 @@ export async function createGroomingOrder(input: CheckoutInput) {
       const newRemaining = Number(Math.max(0, couponRecord.remaining_balance - input.couponDeducted).toFixed(2));
       const newStatus = newRemaining === 0 ? "ใช้หมดแล้ว" : "ใช้งานได้";
 
-      const { error: couponUpdateError } = await supabase
+      // ตัดยอดเฉพาะเมื่อยอดคงเหลือยังตรงกับที่อ่านมา (กันสองเครื่องตัดคูปองใบเดียวกันพร้อมกันแล้วยอดหาย)
+      const { data: updatedCoupon, error: couponUpdateError } = await supabase
         .from("coupons")
         .update({
           remaining_balance: newRemaining,
           status: newStatus,
           updated_at: new Date().toISOString(),
         })
-        .eq("id", couponRecord.id);
+        .eq("id", couponRecord.id)
+        .eq("remaining_balance", couponRecord.remaining_balance)
+        .eq("status", "ใช้งานได้")
+        .select("id");
 
-      if (couponUpdateError) {
-        console.error("Coupon Update Error:", couponUpdateError);
+      if (couponUpdateError || !updatedCoupon || updatedCoupon.length === 0) {
+        if (couponUpdateError) console.error("Coupon Update Error:", couponUpdateError);
         // Rollback ลบรายการสินค้าปลีกและบิลคำสั่งซื้อออก
         await supabase.from("order_retail_items").delete().eq("order_id", newOrder.id);
         await supabase.from("orders").delete().eq("id", newOrder.id);
         return {
           success: false,
-          error: `ตัดยอดคูปองไม่สำเร็จ ระบบได้ทำการยกเลิกบิลแล้ว: ${couponUpdateError.message}`,
+          error: couponUpdateError
+            ? `ตัดยอดคูปองไม่สำเร็จ ระบบได้ทำการยกเลิกบิลแล้ว: ${couponUpdateError.message}`
+            : "ยอดคูปองมีการเปลี่ยนแปลงระหว่างบันทึก ระบบยังไม่ได้เปิดบิล กรุณากดคิดเงินอีกครั้ง",
         };
       }
 
