@@ -110,6 +110,15 @@ export async function signInWithEmail(email: string, pass: string): Promise<Auth
  * - รหัสพนักงาน (Staff PIN): เช่น "1234" (หรือจาก process.env.POS_STAFF_PIN)
  * - รหัสเจ้าของร้าน (Owner PIN): เช่น "8888" (หรือจาก process.env.POS_OWNER_PIN)
  */
+// แปลงค่า PIN ให้เป็นตัวเลขอารบิก: ตัดช่องว่าง/เครื่องหมายคำพูด และแปลงเลขไทย (๐-๙) ที่อาจพิมพ์ติดมาตอนตั้งค่าใน Vercel
+function normalizePin(value: string): string {
+  return value
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .replace(/[๐-๙]/g, (d) => String(d.charCodeAt(0) - 0x0e50))
+    .trim();
+}
+
 export async function signInWithPin(pin: string): Promise<AuthResult> {
   try {
     const cleanPin = pin.trim();
@@ -117,8 +126,8 @@ export async function signInWithPin(pin: string): Promise<AuthResult> {
       return { success: false, error: "กรุณาระบุรหัส PIN 4 หลัก" };
     }
 
-    const ownerPin = (process.env.POS_OWNER_PIN || "8888").trim();
-    const staffPin = (process.env.POS_STAFF_PIN || "1234").trim();
+    const ownerPin = normalizePin(process.env.POS_OWNER_PIN || "8888");
+    const staffPin = normalizePin(process.env.POS_STAFF_PIN || "1234");
 
     let role: UserRole | null = null;
     let name = "";
@@ -136,6 +145,16 @@ export async function signInWithPin(pin: string): Promise<AuthResult> {
       email = "staff@furfurand.com";
       name = "พนักงานหน้าร้าน (แคชเชียร์ / ช่าง)";
     } else {
+      // Log เพื่อวินิจฉัยค่า PIN ใน env ที่ตั้งผิดรูปแบบ (บันทึกเฉพาะความยาวและชนิดอักขระ ไม่บันทึกตัวเลขจริง)
+      console.warn("[signInWithPin] PIN mismatch", {
+        inputLength: cleanPin.length,
+        ownerEnvSet: Boolean(process.env.POS_OWNER_PIN),
+        ownerLength: ownerPin.length,
+        ownerDigitsOnly: /^\d+$/.test(ownerPin),
+        staffEnvSet: Boolean(process.env.POS_STAFF_PIN),
+        staffLength: staffPin.length,
+        staffDigitsOnly: /^\d+$/.test(staffPin),
+      });
       return { success: false, error: "รหัส PIN ไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง" };
     }
 
