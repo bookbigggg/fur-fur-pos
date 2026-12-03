@@ -372,7 +372,7 @@ export interface CustomerOrderHistory {
   net_paid: number;
   coupon_deducted: number;
   payment_method: string;
-  status: string;
+  status?: string;
   pet?: {
     id: string;
     name: string;
@@ -693,7 +693,6 @@ export async function getCustomerDetail(customerId: string): Promise<{
         net_paid,
         coupon_deducted,
         payment_method,
-        status,
         pet:pets (
           id,
           name,

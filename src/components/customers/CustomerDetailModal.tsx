@@ -28,6 +28,7 @@ import {
 import { CustomerWithPets, Pet, Species } from "@/types/database";
 import { getCustomerDetail, deletePet, deleteCustomer, CustomerOrderHistory } from "@/app/actions/customers";
 import { copyToClipboard } from "@/lib/clipboard";
+import { isOrderActive } from "@/lib/order-utils";
 
 interface CustomerDetailModalProps {
   isOpen: boolean;
@@ -438,7 +439,7 @@ export default function CustomerDetailModal({
                     </div>
                   ) : (
                     orders.map((ord) => {
-                      const isVoided = ord.status === "voided" || ord.status === "ยกเลิก";
+                      const isVoided = !isOrderActive(ord);
                       return (
                         <div
                           key={ord.id}
