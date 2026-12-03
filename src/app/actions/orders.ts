@@ -366,7 +366,8 @@ export async function voidOrder(input: VoidOrderInput): Promise<VoidOrderResult>
           .single();
 
         if (coupon) {
-          const restoredBalance = Number((Number(coupon.remaining_balance) + Number(order.coupon_deducted)).toFixed(2));
+          const currentBalance = Number(coupon.remaining_balance) || 0;
+          const restoredBalance = Number((currentBalance + Number(order.coupon_deducted)).toFixed(2));
           await supabase
             .from("coupons")
             .update({
@@ -376,16 +377,18 @@ export async function voidOrder(input: VoidOrderInput): Promise<VoidOrderResult>
             })
             .eq("id", coupon.id);
 
-          // บันทึก Log การคืนยอดคูปองลง coupon_transactions (ถ้ามีตาราง)
-          try {
-            await supabase.from("coupon_transactions").insert({
-              coupon_id: coupon.id,
-              transaction_type: "refund",
-              amount: Number(order.coupon_deducted),
-              notes: `คืนยอดคูปองจากการยกเลิกบิล ${order.order_number} (${cleanReason})`,
-            });
-          } catch (tErr) {
-            console.warn("Could not insert coupon_transactions log:", tErr);
+          // บันทึก Log การคืนยอดคูปองลง coupon_transactions
+          const { error: txError } = await supabase.from("coupon_transactions").insert({
+            coupon_id: coupon.id,
+            order_id: order.id,
+            transaction_type: "refund",
+            amount: Number(order.coupon_deducted),
+            balance_before: currentBalance,
+            balance_after: restoredBalance,
+            notes: `คืนยอดคูปองจากการยกเลิกบิล ${order.order_number} (${cleanReason})`,
+          });
+          if (txError) {
+            console.warn("Could not insert coupon_transactions refund log:", txError.message);
           }
         }
       }
@@ -454,15 +457,17 @@ export async function voidOrder(input: VoidOrderInput): Promise<VoidOrderResult>
             .eq("id", targetCoupon.id);
 
           // บันทึก Log การยกเลิกคูปองลง coupon_transactions
-          try {
-            await supabase.from("coupon_transactions").insert({
-              coupon_id: targetCoupon.id,
-              transaction_type: "refund",
-              amount: Number(targetCoupon.package_value),
-              notes: `ยกเลิกคูปองจากการ Void บิลซื้อ ${order.order_number} (${cleanReason})`,
-            });
-          } catch (tErr) {
-            console.warn("Could not insert coupon cancel log:", tErr);
+          const { error: txCancelError } = await supabase.from("coupon_transactions").insert({
+            coupon_id: targetCoupon.id,
+            order_id: order.id,
+            transaction_type: "refund",
+            amount: Number(targetCoupon.package_value),
+            balance_before: Number(targetCoupon.remaining_balance) || 0,
+            balance_after: 0,
+            notes: `ยกเลิกคูปองจากการ Void บิลซื้อ ${order.order_number} (${cleanReason})`,
+          });
+          if (txCancelError) {
+            console.warn("Could not insert coupon cancel log:", txCancelError.message);
           }
         }
       }

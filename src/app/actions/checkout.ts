@@ -246,16 +246,28 @@ export async function createGroomingOrder(input: CheckoutInput) {
         };
       }
 
-      // บันทึก Log การตัดยอดคูปองลง coupon_transactions
-      try {
-        await supabase.from("coupon_transactions").insert({
+      // บันทึก Log การตัดยอดคูปองลง coupon_transactions (เฉพาะกรณีที่ DB Trigger ยังไม่ได้สร้างให้)
+      const { data: existingTx } = await supabase
+        .from("coupon_transactions")
+        .select("id")
+        .eq("coupon_id", couponRecord.id)
+        .eq("order_id", newOrder.id)
+        .eq("transaction_type", "deduct")
+        .limit(1);
+
+      if (!existingTx || existingTx.length === 0) {
+        const { error: txError } = await supabase.from("coupon_transactions").insert({
           coupon_id: couponRecord.id,
+          order_id: newOrder.id,
           transaction_type: "deduct",
           amount: input.couponDeducted,
+          balance_before: Number(couponRecord.remaining_balance),
+          balance_after: newRemaining,
           notes: `ตัดยอดคูปองใช้บริการบิล ${orderNumber}`,
         });
-      } catch (tErr) {
-        console.warn("Could not insert coupon_transactions deduct log:", tErr);
+        if (txError) {
+          console.warn("Could not insert coupon_transactions deduct log:", txError.message);
+        }
       }
     }
 

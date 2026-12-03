@@ -243,15 +243,17 @@ export async function purchaseCoupon(input: PurchaseCouponInput) {
 
     // บันทึก Log การออกคูปองเริ่มต้นลง coupon_transactions
     if (newCoupon?.id) {
-      try {
-        await supabase.from("coupon_transactions").insert({
-          coupon_id: newCoupon.id,
-          transaction_type: "initial",
-          amount: input.packageValue,
-          notes: `ซื้อแพ็กเกจคูปองบิล ${orderNumber} (จ่าย ฿${input.paidAmount.toLocaleString()} ได้เครดิต ฿${input.packageValue.toLocaleString()})`,
-        });
-      } catch (tErr) {
-        console.warn("Could not insert coupon_transactions initial log:", tErr);
+      const { error: txError } = await supabase.from("coupon_transactions").insert({
+        coupon_id: newCoupon.id,
+        order_id: newOrder.id,
+        transaction_type: "initial",
+        amount: input.packageValue,
+        balance_before: 0,
+        balance_after: input.packageValue,
+        notes: `ซื้อแพ็กเกจคูปองบิล ${orderNumber} (จ่าย ฿${input.paidAmount.toLocaleString()} ได้เครดิต ฿${input.packageValue.toLocaleString()})`,
+      });
+      if (txError) {
+        console.warn("Could not insert coupon_transactions initial log:", txError.message);
       }
     }
 
