@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, requireSession } from "@/lib/supabase/server";
 import { Order, Species } from "@/types/database";
 import { isOrderActive } from "@/lib/order-utils";
 
@@ -76,6 +76,7 @@ function getBangkokDate(date = new Date()): string {
 // 1. ดึงรายการคำสั่งซื้อล่าสุด (Recent Orders)
 export async function getRecentOrders(filters?: OrdersFilter): Promise<OrderSummaryItem[]> {
   try {
+    await requireSession();
     const supabase = await createClient();
 
     let query = supabase
@@ -170,6 +171,7 @@ export async function getRecentOrders(filters?: OrdersFilter): Promise<OrderSumm
 // 2. ดึงรายละเอียดคำสั่งซื้อเดี่ยวเพื่อพิมพ์สลิปหรือตรวจสอบ
 export async function getOrderDetail(orderId: string): Promise<OrderDetailResult | null> {
   try {
+    await requireSession();
     const supabase = await createClient();
 
     let query = supabase
@@ -258,6 +260,7 @@ export async function getOrderDetail(orderId: string): Promise<OrderDetailResult
 // 3. สรุปยอดขายประจำวัน (ไม่รวมบิลที่ถูก Void)
 export async function getDailySummary(dateStr?: string): Promise<DailySummaryMetrics> {
   try {
+    await requireSession();
     const supabase = await createClient();
     const targetDate = dateStr || getBangkokDate();
 
@@ -331,6 +334,7 @@ export async function getDailySummary(dateStr?: string): Promise<DailySummaryMet
 // 4. ระบบ Void บิล / ยกเลิกคำสั่งซื้อ (Rollback คูปอง, สมาชิก, สินค้าฝากขาย)
 export async function voidOrder(input: VoidOrderInput): Promise<VoidOrderResult> {
   try {
+    await requireSession();
     const supabase = await createClient();
 
     if (!input.orderId) {

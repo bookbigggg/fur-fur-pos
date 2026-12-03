@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, requireSession } from "@/lib/supabase/server";
 import { DailyClosing } from "@/types/database";
 import { isOrderActive } from "@/lib/order-utils";
 
@@ -54,6 +54,7 @@ export async function getDailyClosingData(dateStr?: string): Promise<DailyClosin
   const targetDate = dateStr || getBangkokDate();
 
   try {
+    await requireSession();
     const supabase = await createClient();
 
     // 1. ดึงสรุปรายการ orders ประจำวัน (กรองเฉพาะบิลที่ไม่ได้ถูกยกเลิก/Void)
@@ -185,6 +186,7 @@ export async function saveDailyClosing(
   input: DailyClosingInput
 ): Promise<{ success: boolean; data?: DailyClosing; error?: string }> {
   try {
+    await requireSession();
     const supabase = await createClient();
 
     const actualCash = Number(input.actual_cash_amount) || 0;

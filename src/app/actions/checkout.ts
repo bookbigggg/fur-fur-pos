@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, requireSession } from "@/lib/supabase/server";
 import { PaymentMethod } from "@/types/database";
 import { getNextOrderNumber } from "@/lib/sequences";
 import { CartItem } from "@/app/actions/retail";
@@ -37,6 +37,7 @@ export interface CheckoutInput {
 
 export async function createGroomingOrder(input: CheckoutInput) {
   try {
+    await requireSession();
     const supabase = await createClient();
 
     if (!input.serviceDescription.trim()) {

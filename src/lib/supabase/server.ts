@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient as createSupabaseJsClient, SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { UserRole, UserSession } from "@/types/database";
+import { verifySessionToken } from "@/lib/session-token";
 
 export const POS_SESSION_COOKIE_NAME = "furfur_pos_session";
 
@@ -13,21 +14,11 @@ export async function getVerifiedSession(): Promise<UserSession | null> {
   const cookieStore = await cookies();
 
   // 1. ตรวจสอบ POS Session Cookie (สำหรับ iPad Preset Login)
+  // ตรวจลายเซ็น HMAC ก่อนเชื่อถือ cookie (ป้องกันการแก้ cookie เองเพื่อปลอม role)
   const sessionCookie = cookieStore.get(POS_SESSION_COOKIE_NAME)?.value;
-  if (sessionCookie) {
-    try {
-      const parsed = JSON.parse(decodeURIComponent(sessionCookie)) as UserSession;
-      if (
-        parsed &&
-        parsed.id &&
-        parsed.email &&
-        (parsed.role === "owner" || parsed.role === "manager" || parsed.role === "staff")
-      ) {
-        return parsed;
-      }
-    } catch {
-      // Invalid cookie format
-    }
+  const signedSession = await verifySessionToken(sessionCookie);
+  if (signedSession) {
+    return signedSession;
   }
 
   // 2. ตรวจสอบ Supabase Auth Session (กรณีล็อกอินด้วย Email & Password)

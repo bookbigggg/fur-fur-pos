@@ -27,9 +27,8 @@ export default function ClosingReceiptModal({
   isOpen,
   onClose,
 }: ClosingReceiptModalProps) {
-  if (!isOpen || !overview) return null;
-
   // ป้องกัน Background Scroll Bleed บน iOS Safari เมื่อเปิด Bottom Sheet
+  // (ต้องเรียก Hook ก่อน early return เสมอ ตามกฎ Rules of Hooks)
   React.useEffect(() => {
     if (!isOpen) return;
     const originalOverflow = document.body.style.overflow;
@@ -42,6 +41,8 @@ export default function ClosingReceiptModal({
       document.body.style.touchAction = originalTouchAction;
     };
   }, [isOpen]);
+
+  if (!isOpen || !overview) return null;
 
   const handlePrint = () => {
     window.print();

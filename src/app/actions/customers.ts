@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, requireSession } from "@/lib/supabase/server";
 import { Pet, Customer, Species, AnnualMembership, Coupon, CustomerWithPets, CustomerStatsKPI, CustomerSegmentCounts } from "@/types/database";
 import { getNextPetCode } from "@/lib/sequences";
 import { isOrderActive, isAnonymousCustomerName, isCustomerIncomplete, getBangkokTodayString, diffDaysBetweenDates } from "@/lib/order-utils";
@@ -50,6 +50,7 @@ function evaluateMembership(memberships?: AnnualMembership[]): AnnualMembership 
 }
 
 export async function searchPetsAndCustomers(query: string): Promise<PetSearchResult[]> {
+  await requireSession();
   if (!query || query.trim().length < 2) return [];
 
   const supabase = await createClient();
@@ -125,6 +126,7 @@ export async function createQuickCustomerAndPet(
   input: QuickCreatePetInput
 ): Promise<{ success: boolean; pet?: PetSearchResult; error?: string }> {
   try {
+    await requireSession();
     const supabase = await createClient();
 
     const trimmedCustName = input.customerName.trim();
@@ -230,6 +232,7 @@ export async function createQuickCustomerAndPet(
 }
 
 export async function getPetById(petId: string): Promise<PetSearchResult | null> {
+  await requireSession();
   if (!petId) return null;
   const supabase = await createClient();
 
@@ -279,6 +282,7 @@ export async function getPetById(petId: string): Promise<PetSearchResult | null>
 }
 
 export async function getPetsByCustomerId(customerId: string): Promise<PetSearchResult[]> {
+  await requireSession();
   if (!customerId) return [];
   const supabase = await createClient();
 
@@ -382,6 +386,7 @@ export interface CustomerOrderHistory {
 }
 
 export async function getCustomerStats(): Promise<CustomerStatsKPI> {
+  await requireSession();
   const supabase = await createClient();
 
   const [
@@ -420,6 +425,7 @@ export async function getCustomersList(options?: {
   sort?: string;
 }): Promise<{ success: boolean; customers: CustomerWithPets[]; segmentCounts?: CustomerSegmentCounts; error?: string }> {
   try {
+    await requireSession();
     const supabase = await createClient();
 
     // 1. ดึงข้อมูลลูกค้าพร้อมสัตว์เลี้ยง, สมาชิก, คูปอง
@@ -636,6 +642,7 @@ export async function getCustomerDetail(customerId: string): Promise<{
   error?: string;
 }> {
   try {
+    await requireSession();
     if (!customerId) return { success: false, error: "ไม่พบรหัสลูกค้า" };
     const supabase = await createClient();
 
@@ -732,6 +739,7 @@ export async function createCustomer(input: CreateCustomerInput): Promise<{
   error?: string;
 }> {
   try {
+    await requireSession();
     const supabase = await createClient();
 
     if (!input.name.trim()) {
@@ -798,6 +806,7 @@ export async function updateCustomer(
   input: UpdateCustomerInput
 ): Promise<{ success: boolean; error?: string }> {
   try {
+    await requireSession();
     if (!customerId) return { success: false, error: "ไม่พบรหัสลูกค้า" };
     if (!input.name.trim()) return { success: false, error: "กรุณาระบุชื่อลูกค้า" };
 
@@ -830,6 +839,7 @@ export async function addPet(input: CreatePetInput): Promise<{
   error?: string;
 }> {
   try {
+    await requireSession();
     if (!input.customerId) return { success: false, error: "ไม่พบรหัสลูกค้า" };
     if (!input.name.trim()) return { success: false, error: "กรุณาระบุชื่อสัตว์เลี้ยง" };
 
@@ -882,6 +892,7 @@ export async function updatePet(
   input: UpdatePetInput
 ): Promise<{ success: boolean; error?: string }> {
   try {
+    await requireSession();
     if (!petId) return { success: false, error: "ไม่พบรหัสสัตว์เลี้ยง" };
     if (!input.name.trim()) return { success: false, error: "กรุณาระบุชื่อสัตว์เลี้ยง" };
 
@@ -912,6 +923,7 @@ export async function updatePet(
 
 export async function deletePet(petId: string): Promise<{ success: boolean; error?: string }> {
   try {
+    await requireSession();
     if (!petId) return { success: false, error: "ไม่พบรหัสสัตว์เลี้ยง" };
     const supabase = await createClient();
 
@@ -943,6 +955,7 @@ export async function deletePet(petId: string): Promise<{ success: boolean; erro
 
 export async function deleteCustomer(customerId: string): Promise<{ success: boolean; error?: string }> {
   try {
+    await requireSession();
     if (!customerId) return { success: false, error: "ไม่พบรหัสลูกค้า" };
     const supabase = await createClient();
 
@@ -1002,6 +1015,7 @@ export interface MergeCustomersResult {
  */
 export async function mergeCustomers(input: MergeCustomersInput): Promise<MergeCustomersResult> {
   try {
+    await requireSession();
     const { sourceCustomerId, targetCustomerId } = input;
     if (!sourceCustomerId || !targetCustomerId) {
       return { success: false, error: "กรุณาเลือกลูกค้าต้นทางและปลายทางให้ครบถ้วน" };

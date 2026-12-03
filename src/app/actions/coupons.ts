@@ -1,6 +1,6 @@
 "use server";
 
-import { createClient } from "@/lib/supabase/server";
+import { createClient, requireSession } from "@/lib/supabase/server";
 import { 
   CouponWithDetails, 
   CouponSummaryKPI, 
@@ -17,6 +17,7 @@ export async function getCouponsSummary(): Promise<{
   error?: string;
 }> {
   try {
+    await requireSession();
     const supabase = await createClient();
 
     // 1. ดึงคูปองทั้งหมดพร้อมข้อมูลสัตว์เลี้ยงและลูกค้า
@@ -148,6 +149,7 @@ export async function getCouponTransactions(couponId: string): Promise<{
   error?: string;
 }> {
   try {
+    await requireSession();
     if (!couponId) {
       return { success: false, transactions: [], error: "Missing couponId" };
     }
@@ -195,6 +197,7 @@ export async function getMembershipsSummary(): Promise<{
   error?: string;
 }> {
   try {
+    await requireSession();
     const supabase = await createClient();
 
     const { data, error } = await supabase

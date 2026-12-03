@@ -7,7 +7,7 @@
 ## 📍 1. สถานะปัจจุบันของโครงการ (Current Stage & Milestones)
 
 * **สถานะระบบ:** 🟢 **Production Live & Deployed (พร้อมใช้งานจริงหน้าร้าน 100%)**
-* **เวอร์ชันล่าสุด:** `v1.4.13` (แก้บั๊ก `getCustomerDetail` ไม่แสดงประวัติบิลของลูกค้าทุกท่านเนื่องจาก query คอลัมน์ `orders.status` ที่ยังไม่มีในฐานข้อมูล พร้อมใช้ `isOrderActive()` ตรวจสอบบิล Void ใน `CustomerDetailModal`; ต่อยอดจาก `v1.4.12`)
+* **เวอร์ชันล่าสุด:** `v1.4.14` (เพิ่มความปลอดภัยการล็อกอิน: POS Session Cookie มีลายเซ็น HMAC-SHA256 และหมดอายุ 7 วัน ใน `src/lib/session-token.ts`, ทุก Server Action ใน `checkout/orders/packages/retail/customers/coupons/daily-closing` เรียก `requireSession()` แล้ว, แก้ `ClosingReceiptModal` เรียก `useEffect` หลัง early return; ต่อยอดจาก `v1.4.13`)
 * **GitHub Repository:** [`https://github.com/bookbigggg/fur-fur-pos`](https://github.com/bookbigggg/fur-fur-pos) (Branch: `main`)
 * **Deployment Platform:** Vercel (Auto-deploy ผ่าน GitHub)
 * **ฐานข้อมูล (Database):** Supabase PostgreSQL SSR (Project Ref: `gcybyruqacudlzsvxoll`)
@@ -35,6 +35,7 @@
 2. **รหัสผ่านเข้าใช้งานระบบหน้าร้าน (PIN Access):**
    * **เจ้าของร้าน / ผู้จัดการ:** `8888`
    * **พนักงาน / ช่าง:** `1234`
+   * Session Cookie (`furfur_pos_session`) เซ็นด้วย `POS_SESSION_SECRET` (ถ้าไม่ตั้งจะใช้ `SUPABASE_SERVICE_ROLE_KEY`) แก้ cookie เองเพื่อเปลี่ยน role ไม่ได้ และทุก Server Action ต้องมี session ที่ถูกต้อง
 3. **มาตรฐานบัญชีคูปองเงินสด (TFRS 15 Accounting):**
    * เงินสดที่รับล่วงหน้าจากการขายแพ็กเกจคูปอง (เช่น จ่าย 3,000 ได้เครดิต 3,300) ต้องบันทึกเป็น **หนี้สิน (Unearned Revenue)**
    * การรับรู้รายได้ (Revenue Recognition) จะทยอยรับรู้จริงตามสัดส่วน (Proportional) เมื่อลูกค้านำคูปองมาใช้บริการตัดขน/อาบน้ำ

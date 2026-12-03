@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createAuthClient, getVerifiedSession, POS_SESSION_COOKIE_NAME } from "@/lib/supabase/server";
 import { UserRole, UserSession } from "@/types/database";
+import { signSessionToken, SESSION_MAX_AGE_SECONDS } from "@/lib/session-token";
 
 const SESSION_COOKIE_NAME = POS_SESSION_COOKIE_NAME;
 
@@ -27,12 +28,13 @@ export async function getCurrentSession(): Promise<UserSession | null> {
  */
 async function setSessionCookie(session: UserSession) {
   const cookieStore = await cookies();
-  cookieStore.set(SESSION_COOKIE_NAME, encodeURIComponent(JSON.stringify(session)), {
+  // cookie มีลายเซ็น HMAC ป้องกันการปลอมแปลง role
+  cookieStore.set(SESSION_COOKIE_NAME, await signSessionToken(session), {
     path: "/",
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
-    maxAge: 60 * 60 * 24 * 7, // 7 วัน
+    maxAge: SESSION_MAX_AGE_SECONDS, // 7 วัน
   });
 }
 

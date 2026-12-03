@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { verifySessionToken } from "@/lib/session-token";
 
 const SESSION_COOKIE_NAME = "furfur_pos_session";
 
@@ -53,17 +54,10 @@ export async function middleware(request: NextRequest) {
   }
 
   // 3. ตรวจสอบ POS Session Cookie
+  // ตรวจลายเซ็น HMAC ก่อนเชื่อถือ role ใน cookie
   const sessionCookie = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  let cookieRole: string | null = null;
-
-  if (sessionCookie) {
-    try {
-      const parsed = JSON.parse(decodeURIComponent(sessionCookie));
-      cookieRole = parsed.role || null;
-    } catch {
-      // Invalid cookie
-    }
-  }
+  const signedSession = await verifySessionToken(sessionCookie);
+  const cookieRole: string | null = signedSession?.role || null;
 
   const isAuthenticated = Boolean(user || cookieRole);
   const userRole = (user?.user_metadata?.role as string) || cookieRole || "staff";

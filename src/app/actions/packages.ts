@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, requireSession } from "@/lib/supabase/server";
 import { PaymentMethod } from "@/types/database";
 import { 
   getNextOrderNumber, 
@@ -35,6 +35,7 @@ function getBangkokDate(date = new Date()): string {
 // -----------------------------------------------------------------------------
 export async function purchaseMembership(input: PurchaseMembershipInput) {
   try {
+    await requireSession();
     const supabase = await createClient();
     const bangkokToday = getBangkokDate();
     const today = input.orderDate && /^\d{4}-\d{2}-\d{2}$/.test(input.orderDate)
@@ -171,6 +172,7 @@ export async function purchaseMembership(input: PurchaseMembershipInput) {
 // -----------------------------------------------------------------------------
 export async function purchaseCoupon(input: PurchaseCouponInput) {
   try {
+    await requireSession();
     const supabase = await createClient();
     const bangkokToday = getBangkokDate();
     const today = input.orderDate && /^\d{4}-\d{2}-\d{2}$/.test(input.orderDate)

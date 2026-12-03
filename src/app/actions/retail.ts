@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, requireSession } from "@/lib/supabase/server";
 import { Product, PaymentMethod } from "@/types/database";
 import { getNextOrderNumber, getNextProductCode } from "@/lib/sequences";
 import { calculateRetailItemProfit } from "@/lib/order-utils";
@@ -48,6 +48,7 @@ export interface UpdateProductInput extends Partial<CreateProductInput> {
 // 1. ดึงสินค้า Master ทั้งหมดที่เปิดใช้งาน
 export async function getActiveProducts(): Promise<Product[]> {
   try {
+    await requireSession();
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("products")
@@ -70,6 +71,7 @@ export async function getActiveProducts(): Promise<Product[]> {
 // 2. ดึงสินค้า Master ทั้งหมด (รวมที่ปิดใช้งาน สำหรับหน้าจัดการสินค้า)
 export async function getAllProducts(): Promise<Product[]> {
   try {
+    await requireSession();
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("products")
@@ -91,6 +93,7 @@ export async function getAllProducts(): Promise<Product[]> {
 // 3. ดึงรายชื่อแบรนด์ทั้งหมดจากฐานข้อมูลแบบไดนามิก
 export async function getAllBrands(): Promise<string[]> {
   try {
+    await requireSession();
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("products")
@@ -118,6 +121,7 @@ export async function createProduct(
   input: CreateProductInput
 ): Promise<{ success: boolean; data?: Product; error?: string }> {
   try {
+    await requireSession();
     const supabase = await createClient();
 
     if (!input.name.trim()) {
@@ -187,6 +191,7 @@ export async function updateProduct(
   input: UpdateProductInput
 ): Promise<{ success: boolean; data?: Product; error?: string }> {
   try {
+    await requireSession();
     const supabase = await createClient();
 
     const updatePayload: Record<string, unknown> = {};
@@ -230,6 +235,7 @@ export async function toggleProductActive(
   isActive: boolean
 ): Promise<{ success: boolean; error?: string }> {
   try {
+    await requireSession();
     const supabase = await createClient();
 
     const { error } = await supabase
@@ -256,6 +262,7 @@ export async function createRetailOrder(
   input: CreateRetailOrderInput
 ): Promise<RetailOrderResult> {
   try {
+    await requireSession();
     const supabase = await createClient();
 
     if (!input.items || input.items.length === 0) {
