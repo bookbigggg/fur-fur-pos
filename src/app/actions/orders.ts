@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient, requireSession } from "@/lib/supabase/server";
 import { Order, Species } from "@/types/database";
-import { isOrderActive } from "@/lib/order-utils";
+import { isOrderActive, isMembershipVoided, MEMBERSHIP_VOID_MARKER } from "@/lib/order-utils";
 
 export interface OrderCustomerSummary {
   id: string;
@@ -397,31 +397,47 @@ export async function voidOrder(input: VoidOrderInput): Promise<VoidOrderResult>
         }
       }
     } else if (order.order_type === "membership") {
-      // หากเป็นบิลซื้อสมาชิกรายปี 299 ให้ปรับสถานะสมาชิกรอบนั้นเป็น "หมดอายุ"
+      // หากเป็นบิลซื้อสมาชิกรายปี 299: ยกเลิกรอบสมาชิกที่บิลนี้สร้าง (ติดป้าย [VOID] โดยไม่แก้วันที่เดิม)
+      // และถ้าเป็นบิลต่ออายุ ให้คืนสถานะรอบเดิมที่ถูกแทนที่กลับมาใช้งานได้
       if (order.pet_id) {
-        // ค้นหา member_code จาก service_description (เช่น MB-0001) ถ้ามี
-        const codeMatch = order.service_description?.match(/MB-\d+/);
-        let memQuery = supabase
+        const { data: petMemberships } = await supabase
           .from("annual_memberships")
-          .select("id, created_at, member_code")
-          .eq("pet_id", order.pet_id);
+          .select("id, member_code, start_date, expire_date, status, payment_method, created_at")
+          .eq("pet_id", order.pet_id)
+          .order("created_at", { ascending: false });
 
-        if (codeMatch && codeMatch[0]) {
-          memQuery = memQuery.eq("member_code", codeMatch[0]);
-        }
+        const candidates = (petMemberships || []).filter((m) => !isMembershipVoided(m));
+        // รหัสสมาชิกในวงเล็บท้ายรายละเอียดบิล เช่น "(MEM-001)" หรือ "(MB-0005)"
+        const codeInDesc = order.service_description?.match(/\(([A-Z]+-\d+)\)/)?.[1] || null;
+        const target =
+          candidates.find((m) => m.start_date === order.order_date && (!codeInDesc || m.member_code === codeInDesc)) ||
+          candidates.find((m) => m.start_date === order.order_date) ||
+          candidates[0] ||
+          null;
 
-        const { data: memberships } = await memQuery
-          .order("created_at", { ascending: false })
-          .limit(1);
-
-        if (memberships && memberships.length > 0) {
+        if (target) {
           await supabase
             .from("annual_memberships")
             .update({
               status: "หมดอายุ",
+              payment_method: `${MEMBERSHIP_VOID_MARKER} ${target.payment_method || ""}`.trim(),
               updated_at: new Date().toISOString(),
             })
-            .eq("id", memberships[0].id);
+            .eq("id", target.id);
+
+          if (order.service_description?.includes("ต่ออายุ")) {
+            const todayStr = getBangkokDate();
+            const previous = candidates
+              .filter((m) => m.id !== target.id)
+              .sort((a, b) => (a.expire_date < b.expire_date ? 1 : -1))[0];
+
+            if (previous && previous.status === "หมดอายุ" && previous.expire_date >= todayStr) {
+              await supabase
+                .from("annual_memberships")
+                .update({ status: "ใช้งานได้", updated_at: new Date().toISOString() })
+                .eq("id", previous.id);
+            }
+          }
         }
       }
     } else if (order.order_type === "coupon") {

@@ -16,6 +16,17 @@ export function isOrderActive(order: {
 }
 
 /**
+ * ป้ายกำกับรอบสมาชิกที่ถูกยกเลิกจากการ Void บิลสมาชิก
+ * (ตาราง annual_memberships มี CHECK constraint ให้ status มีได้แค่ ใช้งานได้/ใกล้หมดอายุ/หมดอายุ
+ *  จึงบันทึกการยกเลิกไว้ใน payment_method แทน โดยไม่แก้ start_date/expire_date เดิม)
+ */
+export const MEMBERSHIP_VOID_MARKER = "[VOID]";
+
+export function isMembershipVoided(membership: { payment_method?: string | null }): boolean {
+  return Boolean(membership.payment_method?.includes(MEMBERSHIP_VOID_MARKER));
+}
+
+/**
  * ฟังก์ชันคำนวณกำไร GP และยอดโอนคืนคู่ค้าตามข้อมูลจริงในฐานข้อมูล (Dynamic DB-driven Calculation)
  * ปราศจากการ Hardcode ชื่อแบรนด์ 100%
  */

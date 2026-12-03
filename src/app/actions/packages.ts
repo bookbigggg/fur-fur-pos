@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient, requireSession } from "@/lib/supabase/server";
 import { PaymentMethod } from "@/types/database";
+import { isMembershipVoided } from "@/lib/order-utils";
 import { 
   getNextOrderNumber, 
   getNextMemberCode, 
@@ -51,10 +52,10 @@ export async function purchaseMembership(input: PurchaseMembershipInput) {
       .from("annual_memberships")
       .select("*")
       .eq("pet_id", input.petId)
-      .order("expire_date", { ascending: false })
-      .limit(1);
+      .order("expire_date", { ascending: false });
 
-    const currentMem = existingMemberships?.[0] || null;
+    // ใช้รอบสมาชิกล่าสุดที่ไม่ถูก Void เป็นฐานคำนวณวันหมดอายุ (กันไม่ให้รอบที่ยกเลิกไปแล้วถูกนำมาต่ออายุเพิ่มอีกปี)
+    const currentMem = existingMemberships?.find((m) => !isMembershipVoided(m)) || null;
 
     // คำนวณวันหมดอายุ และสิทธิ์สมาชิก
     let isRenewal = false;
@@ -83,7 +84,7 @@ export async function purchaseMembership(input: PurchaseMembershipInput) {
     const expireDate = getBangkokDate(expireDateObj);
 
     // 2. รหัสสมาชิก (กรณีต่ออายุจะใช้รหัสเดิม / กรณีสมัครใหม่จะออกรหัส MB-XXXX ต่อเนื่องแบบ Atomic)
-    let memberCode = currentMem?.member_code || "";
+    let memberCode = currentMem?.member_code || existingMemberships?.[0]?.member_code || "";
     if (!memberCode) {
       memberCode = await getNextMemberCode(supabase);
     }

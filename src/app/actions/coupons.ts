@@ -1,7 +1,8 @@
 "use server";
 
 import { createClient, requireSession } from "@/lib/supabase/server";
-import { 
+import { isMembershipVoided } from "@/lib/order-utils";
+import {
   CouponWithDetails, 
   CouponSummaryKPI, 
   CouponTransaction,
@@ -243,14 +244,16 @@ export async function getMembershipsSummary(): Promise<{
     let expiredCount = 0;
     let totalIncome = 0;
 
-    const rawList = (data as unknown as AnnualMembership[]) || [];
+    // ไม่แสดงรอบสมาชิกที่ถูกยกเลิกจากการ Void บิล (ไม่นับทั้งจำนวนและรายได้)
+    const rawList = ((data as unknown as AnnualMembership[]) || []).filter((m) => !isMembershipVoided(m));
     const memberships: MembershipWithDetails[] = rawList.map((m) => {
       const expireDate = new Date(m.expire_date);
       const diffTime = expireDate.getTime() - today.getTime();
       const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 
       let computed_status: MembershipWithDetails["computed_status"] = "ใช้งานได้";
-      if (diffDays < 0) {
+      // รอบเดิมที่ถูกแทนที่ด้วยการต่ออายุ (status = หมดอายุ) นับเป็นหมดอายุ เพื่อไม่ให้นับสมาชิกซ้ำ
+      if (diffDays < 0 || m.status === "หมดอายุ") {
         computed_status = "หมดอายุ";
         expiredCount += 1;
       } else if (diffDays <= 30) {

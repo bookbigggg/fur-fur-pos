@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient, requireSession } from "@/lib/supabase/server";
 import { Pet, Customer, Species, AnnualMembership, Coupon, CustomerWithPets, CustomerStatsKPI, CustomerSegmentCounts } from "@/types/database";
 import { getNextPetCode } from "@/lib/sequences";
-import { isOrderActive, isAnonymousCustomerName, isCustomerIncomplete, getBangkokTodayString, diffDaysBetweenDates } from "@/lib/order-utils";
+import { isOrderActive, isMembershipVoided, isAnonymousCustomerName, isCustomerIncomplete, getBangkokTodayString, diffDaysBetweenDates } from "@/lib/order-utils";
 
 export interface PetSearchResult extends Pet {
   customer?: Customer;
@@ -18,10 +18,12 @@ interface RawPetSearchRow extends Omit<Pet, "active_membership"> {
 
 // คำนวณสถานะสมาชิกตามวันหมดอายุจริง (Asia/Bangkok)
 function evaluateMembership(memberships?: AnnualMembership[]): AnnualMembership | null {
-  if (!memberships || memberships.length === 0) return null;
+  // ไม่นับรอบสมาชิกที่ถูกยกเลิกจากการ Void บิล
+  const validMemberships = (memberships || []).filter((m) => !isMembershipVoided(m));
+  if (validMemberships.length === 0) return null;
 
   // เรียงลำดับเอาข้อมูลที่วันหมดอายุล่าสุดเป็นหลัก
-  const sorted = [...memberships].sort(
+  const sorted = [...validMemberships].sort(
     (a, b) => new Date(b.expire_date).getTime() - new Date(a.expire_date).getTime()
   );
   const latest = sorted[0];
@@ -397,14 +399,17 @@ export async function getCustomerStats(): Promise<CustomerStatsKPI> {
   ] = await Promise.all([
     supabase.from("customers").select("*", { count: "exact", head: true }),
     supabase.from("pets").select("*", { count: "exact", head: true }),
-    supabase.from("annual_memberships").select("expire_date, status"),
+    supabase.from("annual_memberships").select("pet_id, expire_date, status, payment_method"),
     supabase.from("coupons").select("remaining_balance, status").eq("status", "ใช้งานได้").gt("remaining_balance", 0),
   ]);
 
   const todayStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date());
-  const activeMembershipsCount = (memberships || []).filter((m) => {
-    return m.expire_date >= todayStr;
-  }).length;
+  // นับจำนวนสัตว์เลี้ยงที่เป็นสมาชิกอยู่ (ไม่นับซ้ำกรณีต่ออายุ และไม่นับรอบที่ถูก Void)
+  const activeMembershipsCount = new Set(
+    (memberships || [])
+      .filter((m) => !isMembershipVoided(m) && m.expire_date >= todayStr)
+      .map((m) => m.pet_id)
+  ).size;
 
   const validCoupons = activeCoupons || [];
   const activeCouponsCount = validCoupons.length;
