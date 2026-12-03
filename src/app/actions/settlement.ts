@@ -2,11 +2,31 @@
 
 import { createClient, requireSession } from "@/lib/supabase/server";
 import { OrderRetailItem } from "@/types/database";
+import { isOrderActive } from "@/lib/order-utils";
 
 const THAI_MONTHS = [
   "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
   "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม",
 ];
+
+// ดึงรายการสินค้าพร้อมข้อมูลบิลแม่ เพื่อกรองรายการของบิลที่ถูก Void ออกจากยอดเคลียร์คู่ค้า
+// (ตาราง order_retail_items มี CHECK ให้ clearing_status มีได้แค่ รอเคลียร์/เคลียร์แล้ว
+//  การ Void จึงเปลี่ยนสถานะรายการเป็น "ยกเลิก" ไม่ได้ ต้องดูสถานะจากบิลแม่แทน)
+const ITEM_WITH_PARENT_ORDER = "*, parent_order:orders(discount_text, service_description)";
+
+type ItemWithParentOrder = OrderRetailItem & {
+  parent_order?: { discount_text?: string | null; service_description?: string | null } | null;
+};
+
+function excludeVoidedOrderItems(rows: unknown[] | null | undefined): OrderRetailItem[] {
+  return ((rows || []) as ItemWithParentOrder[])
+    .filter((row) => !row.parent_order || isOrderActive(row.parent_order))
+    .map((row) => {
+      const item = { ...row };
+      delete item.parent_order;
+      return item as OrderRetailItem;
+    });
+}
 
 export interface SettlementPeriodOption {
   key: string; // e.g. "2026-10"
@@ -96,13 +116,13 @@ export async function getSettlementOverview(selectedPeriod?: string): Promise<Se
   const supabase = await createClient();
 
   // ดึงรายการขายสินค้าฝากขายทั้งหมดที่ยังไม่ถูกยกเลิก เพื่อคำนวณรอบเดือนและยอด
-  const { data: allItems, error } = await supabase
+  const { data: rawItems, error } = await supabase
     .from("order_retail_items")
-    .select("*")
+    .select(ITEM_WITH_PARENT_ORDER)
     .neq("clearing_status", "ยกเลิก")
     .order("created_at", { ascending: false });
 
-  if (error || !allItems) {
+  if (error || !rawItems) {
     console.error("Error fetching settlement items:", error);
     return {
       currentPeriod: "",
@@ -116,6 +136,9 @@ export async function getSettlementOverview(selectedPeriod?: string): Promise<Se
       totalClearedRemit: 0,
     };
   }
+
+  // ไม่นับรายการของบิลที่ถูก Void
+  const allItems = excludeVoidedOrderItems(rawItems);
 
   // สร้างรายการรอบเดือนย้อนหลัง 6 เดือน + เดือนปัจจุบัน
   const now = new Date();
@@ -293,7 +316,7 @@ export async function getBrandSettlementDetail(
 
   let query = supabase
     .from("order_retail_items")
-    .select("*")
+    .select(ITEM_WITH_PARENT_ORDER)
     .eq("brand_group", decodedBrand)
     .neq("clearing_status", "ยกเลิก")
     .gte("created_at", startIso)
@@ -307,7 +330,7 @@ export async function getBrandSettlementDetail(
   }
 
   const { data } = await query;
-  const items = (data as OrderRetailItem[]) || [];
+  const items = excludeVoidedOrderItems(data);
 
   // หากไม่มีรายการขายสำหรับแบรนด์นี้ในรอบเดือนนี้ ให้คืนค่า null เพื่อให้หน้ารายงานแจ้งว่าไม่มีข้อมูลในรอบนี้
   if (items.length === 0) {
@@ -362,21 +385,36 @@ export async function markBrandAsCleared(
   const supabase = await createClient();
   const decodedBrand = decodeURIComponent(brandName);
 
-  let updateQuery = supabase
+  // หารายการที่รอเคลียร์ของแบรนด์ในรอบนี้ โดยไม่รวมรายการของบิลที่ถูก Void
+  let pendingQuery = supabase
     .from("order_retail_items")
-    .update({
-      clearing_status: "เคลียร์แล้ว",
-      cleared_at: new Date().toISOString(),
-    })
+    .select(ITEM_WITH_PARENT_ORDER)
     .eq("brand_group", decodedBrand)
     .eq("clearing_status", "รอเคลียร์");
 
   if (period) {
     const { startIso, endIso } = getMonthDateRange(period);
-    updateQuery = updateQuery.gte("created_at", startIso).lt("created_at", endIso);
+    pendingQuery = pendingQuery.gte("created_at", startIso).lt("created_at", endIso);
   }
 
-  const { error } = await updateQuery;
+  const { data: pendingRows, error: fetchError } = await pendingQuery;
+  if (fetchError) {
+    return { success: false, error: fetchError.message };
+  }
+
+  const idsToClear = excludeVoidedOrderItems(pendingRows).map((item) => item.id);
+  if (idsToClear.length === 0) {
+    return { success: true };
+  }
+
+  const { error } = await supabase
+    .from("order_retail_items")
+    .update({
+      clearing_status: "เคลียร์แล้ว",
+      cleared_at: new Date().toISOString(),
+    })
+    .in("id", idsToClear)
+    .eq("clearing_status", "รอเคลียร์");
 
   if (error) {
     return { success: false, error: error.message };

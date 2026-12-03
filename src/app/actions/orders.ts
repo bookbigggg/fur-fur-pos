@@ -493,13 +493,8 @@ export async function voidOrder(input: VoidOrderInput): Promise<VoidOrderResult>
       }
     }
 
-    // ตรวจสอบและยกเลิกรายการสินค้าปลีกใน order_retail_items (ถ้ามี) เพื่อไม่ให้นำไปคิดในรอบเคลียร์เงินคู่ค้า
-    await supabase
-      .from("order_retail_items")
-      .update({
-        clearing_status: "ยกเลิก",
-      })
-      .eq("order_id", order.id);
+    // รายการสินค้าปลีกของบิลนี้ไม่ต้องแก้ clearing_status (CHECK constraint รับได้แค่ รอเคลียร์/เคลียร์แล้ว)
+    // หน้าเคลียร์ยอดคู่ค้า (settlement.ts) จะกรองรายการของบิลที่ถูก Void ออกจากบิลแม่เอง
 
     // 4. บันทึกยกเลิกบิลในตาราง orders
     const voidTime = new Date().toISOString();

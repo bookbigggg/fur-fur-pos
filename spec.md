@@ -7,7 +7,7 @@
 ## 📍 1. สถานะปัจจุบันของโครงการ (Current Stage & Milestones)
 
 * **สถานะระบบ:** 🟢 **Production Live & Deployed (พร้อมใช้งานจริงหน้าร้าน 100%)**
-* **เวอร์ชันล่าสุด:** `v1.4.18` (แก้ Void บิลสมาชิก 299: ติดป้าย `[VOID]` ใน `annual_memberships.payment_method` ของรอบที่ยกเลิก (ตารางมี CHECK constraint ให้ status มีได้แค่ 3 ค่า) โดยไม่แก้วันที่เดิม, หารอบสมาชิกจาก `start_date` ตรงกับ `order_date` แทน regex `MB-`, คืนสถานะรอบเดิมเมื่อ Void บิลต่ออายุ; `evaluateMembership`, `purchaseMembership`, KPI สมาชิกในหน้าลูกค้าและหน้าแพ็กเกจไม่นับรอบที่ Void และไม่นับซ้ำกรณีต่ออายุ; ต่อยอดจาก `v1.4.17`)
+* **เวอร์ชันล่าสุด:** `v1.4.19` (เคลียร์ยอดคู่ค้า: `getSettlementOverview`, `getBrandSettlementDetail` (ใบสรุป A4) และ `markBrandAsCleared` ไม่นับรายการสินค้าของบิลที่ถูก Void โดยดูสถานะจากบิลแม่ (`isOrderActive`) เพราะ `order_retail_items.clearing_status` มี CHECK constraint รับได้แค่ รอเคลียร์/เคลียร์แล้ว; ลบคำสั่งอัปเดต `clearing_status = "ยกเลิก"` ใน `voidOrder` ที่ฐานข้อมูลปฏิเสธเงียบ ๆ; ต่อยอดจาก `v1.4.18`)
 * **GitHub Repository:** [`https://github.com/bookbigggg/fur-fur-pos`](https://github.com/bookbigggg/fur-fur-pos) (Branch: `main`)
 * **Deployment Platform:** Vercel (Auto-deploy ผ่าน GitHub)
 * **ฐานข้อมูล (Database):** Supabase PostgreSQL SSR (Project Ref: `gcybyruqacudlzsvxoll`)
