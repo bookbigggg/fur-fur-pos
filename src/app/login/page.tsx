@@ -109,6 +109,10 @@ export default function LoginPage() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [loginMode, pin, isPending, handlePinSubmit]);
 
+  // แสดง 6 จุดเมื่อกดเกิน 4 หลัก หรือเมื่อลอง 4 หลักแล้วไม่ผ่าน (ไม่แสดงระหว่างกำลังตรวจสอบ เพื่อไม่ให้ PIN 4 หลักเห็นช่องว่างเกินมา)
+  const showSixDigitDots =
+    pin.length > MIN_PIN_LENGTH || (pin.length === MIN_PIN_LENGTH && !isPending && errorMessage !== null);
+
   // จัดการการส่งฟอร์มด้วยอีเมล & รหัสผ่าน
   const handleEmailSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -196,9 +200,9 @@ export default function LoginPage() {
                   กดรหัส PIN เพื่อเข้าสู่ระบบปฏิบัติงาน
                 </p>
 
-                {/* PIN Dots Indicator (4 จุด และขยายเป็น 6 จุดเมื่อกดเกิน 4 หลัก) */}
+                {/* PIN Dots Indicator: 4 จุด และขยายเป็น 6 จุดเฉพาะเมื่อ PIN 4 หลักไม่ผ่าน (กรณี PIN 6 หลัก) */}
                 <div className="flex justify-center items-center gap-4 py-2">
-                  {Array.from({ length: pin.length >= MIN_PIN_LENGTH ? MAX_PIN_LENGTH : MIN_PIN_LENGTH }, (_, i) => i).map((index) => {
+                  {Array.from({ length: showSixDigitDots ? MAX_PIN_LENGTH : MIN_PIN_LENGTH }, (_, i) => i).map((index) => {
                     const isFilled = pin.length > index;
                     return (
                       <div
